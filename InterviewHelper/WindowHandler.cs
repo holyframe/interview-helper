@@ -1,9 +1,10 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace WindowSharingHider
+namespace InterviewHelper
 {
     public static class WindowHandler
     {
@@ -38,6 +39,23 @@ namespace WindowSharingHider
             public UInt32 SizeOfImage;
             public IntPtr EntryPoint;
         }
+        public static List<IntPtr> GetWindowsByProcessName(string processName)
+        {
+            var handles = new List<IntPtr>();
+            var processes = Process.GetProcessesByName(processName);
+            var pids = new HashSet<int>();
+            foreach (var p in processes) pids.Add(p.Id);
+
+            EnumWindows(delegate (IntPtr hWnd, IntPtr lParam)
+            {
+                GetWindowThreadProcessId(hWnd, out Int32 procId);
+                if (pids.Contains(procId)) handles.Add(hWnd);
+                return true;
+            }, IntPtr.Zero);
+
+            return handles;
+        }
+
         public static Dictionary<IntPtr, String> GetVisibleWindows()
         {
             var windows = new Dictionary<IntPtr, String>();
