@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Runtime.InteropServices;
@@ -20,9 +20,11 @@ namespace InterviewHelper
         private const uint VK_SLASH          = 0xBF;
         private const int  WM_HOTKEY         = 0x0312;
 
-        private static readonly string[] TargetProcesses = { "AnyDesk", "LDPlayer", "dnplayer" };
+        private static readonly string[] TargetProcesses = { "AnyDesk", "dnplayer", "MEmu", "MEmuHeadless", "Cursor" };
+        private static readonly string[] TargetWindowTitleKeywords = { "(MEmu", "Cursor" };
 
         private NotifyIcon trayIcon;
+        private ToolStripMenuItem toggleMenuItem;
         private bool windowsHidden = false;
 
         public MainWindow()
@@ -50,8 +52,12 @@ namespace InterviewHelper
             trayIcon.Visible = true;
 
             var menu = new ContextMenuStrip();
+            toggleMenuItem = new ToolStripMenuItem("Hide Target Windows", null, (s, e) => ToggleWindows());
+            menu.Items.Add(toggleMenuItem);
+            menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Exit", null, (s, e) => Application.Exit());
             trayIcon.ContextMenuStrip = menu;
+            UpdateTrayUiState();
         }
 
         protected override void WndProc(ref Message m)
@@ -68,10 +74,17 @@ namespace InterviewHelper
         private void ToggleWindows()
         {
             var target = !windowsHidden;
-            var allWindows = new List<IntPtr>();
+            var allWindows = new HashSet<IntPtr>();
 
             foreach (var name in TargetProcesses)
-                allWindows.AddRange(WindowHandler.GetWindowsByProcessName(name));
+                foreach (var hwnd in WindowHandler.GetWindowsByProcessName(name))
+                    allWindows.Add(hwnd);
+
+            foreach (var hwnd in WindowHandler.GetWindowsByTitleContains(TargetWindowTitleKeywords))
+                allWindows.Add(hwnd);
+
+            foreach (var hwnd in WindowHandler.GetExplorerWindows())
+                allWindows.Add(hwnd);
 
             if (allWindows.Count == 0)
                 return;
@@ -80,7 +93,14 @@ namespace InterviewHelper
                 WindowHandler.SetWindowDisplayAffinity(hwnd, target ? 0x11 : 0x0);
 
             windowsHidden = target;
+            UpdateTrayUiState();
+        }
+
+        private void UpdateTrayUiState()
+        {
             trayIcon.Text = windowsHidden ? "Interview Helper [Hidden]" : "Interview Helper";
+            if (toggleMenuItem != null)
+                toggleMenuItem.Text = windowsHidden ? "Show Target Windows" : "Hide Target Windows";
         }
 
         protected override void OnFormClosed(FormClosedEventArgs e)

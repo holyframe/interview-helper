@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -8,12 +8,19 @@ namespace InterviewHelper
 {
     public static class WindowHandler
     {
+        private static readonly HashSet<string> ExcludedWindowClasses = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "PbfferClass",
+            "PbufferClass"
+        };
+
         [DllImport("user32")] static extern Boolean EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
         [DllImport("user32")] static extern Boolean IsWindowVisible(IntPtr hWnd);
         [DllImport("dwmapi.dll")] static extern Int32 DwmGetWindowAttribute(IntPtr hwnd, Int32 dwAttribute, out Int32 pvAttribute, Int32 cbAttribute);
 
         [DllImport("user32")] static extern IntPtr GetWindowText(IntPtr hWnd, StringBuilder lpString, Int32 nMaxCount);
         [DllImport("user32")] static extern Int32 GetWindowTextLength(IntPtr hWnd);
+        [DllImport("user32", CharSet = CharSet.Auto)] static extern Int32 GetClassName(IntPtr hWnd, StringBuilder lpClassName, Int32 nMaxCount);
         [DllImport("user32")] static extern Boolean GetWindowDisplayAffinity(IntPtr hWnd, out Int32 dwAffinity);
         [DllImport("user32")] static extern UInt32 GetWindowThreadProcessId(IntPtr hWnd, out Int32 processId);
         delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
@@ -49,7 +56,68 @@ namespace InterviewHelper
             EnumWindows(delegate (IntPtr hWnd, IntPtr lParam)
             {
                 GetWindowThreadProcessId(hWnd, out Int32 procId);
-                if (pids.Contains(procId)) handles.Add(hWnd);
+                if (!pids.Contains(procId)) return true;
+                if (!IsWindowVisible(hWnd)) return true;
+
+                var classNameBuilder = new StringBuilder(256);
+                GetClassName(hWnd, classNameBuilder, classNameBuilder.Capacity);
+                var className = classNameBuilder.ToString();
+                if (ExcludedWindowClasses.Contains(className)) return true;
+
+                handles.Add(hWnd);
+                return true;
+            }, IntPtr.Zero);
+
+            return handles;
+        }
+
+        public static List<IntPtr> GetExplorerWindows()
+        {
+            var handles = new List<IntPtr>();
+            foreach (var hWnd in GetWindowsByProcessName("explorer"))
+            {
+                if (!IsWindowVisible(hWnd)) continue;
+
+                var classNameBuilder = new StringBuilder(256);
+                GetClassName(hWnd, classNameBuilder, classNameBuilder.Capacity);
+                var className = classNameBuilder.ToString();
+
+                if (className == "CabinetWClass" || className == "ExploreWClass")
+                    handles.Add(hWnd);
+            }
+            return handles;
+        }
+
+        public static List<IntPtr> GetWindowsByTitleContains(IEnumerable<string> keywords)
+        {
+            var handles = new List<IntPtr>();
+            var normalizedKeywords = new List<string>();
+            foreach (var keyword in keywords)
+            {
+                if (!string.IsNullOrWhiteSpace(keyword))
+                    normalizedKeywords.Add(keyword.Trim().ToLowerInvariant());
+            }
+
+            if (normalizedKeywords.Count == 0)
+                return handles;
+
+            EnumWindows(delegate (IntPtr hWnd, IntPtr lParam)
+            {
+                if (!IsWindowVisible(hWnd)) return true;
+                var length = GetWindowTextLength(hWnd);
+                if (length == 0) return true;
+
+                var windowTextBuilder = new StringBuilder(length + 1);
+                GetWindowText(hWnd, windowTextBuilder, windowTextBuilder.Capacity);
+                var title = windowTextBuilder.ToString().ToLowerInvariant();
+                foreach (var keyword in normalizedKeywords)
+                {
+                    if (title.Contains(keyword))
+                    {
+                        handles.Add(hWnd);
+                        break;
+                    }
+                }
                 return true;
             }, IntPtr.Zero);
 
